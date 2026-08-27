@@ -12,7 +12,7 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "gift-app-db"
-database_id = "PASTE_YOUR_D1_DATABASE_ID_HERE"
+database_id = "def003e9-4ddf-48cb-a17d-9d0cd0ccd94a"
 
 # Secrets (do NOT put these here — set them with `wrangler secret put`):
 #   BOT_TOKEN     -> your Telegram bot token
