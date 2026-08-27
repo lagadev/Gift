@@ -1,76 +1,61 @@
-# PaidGift — Telegram Mini App
+# PaidGift — Telegram Mini App (single Cloudflare Worker deploy)
 
-Stack: Cloudflare Workers (API) + D1 (database) + a single static Mini App (`index.html`). No admin UI — admin actions go through the Worker's `/api/admin/*` routes, protected by an `ADMIN_SECRET`.
+One Worker serves everything: the `/api/*` backend AND the static Mini App
+(`public/index.html`, `public/gift/*.gif`) via Cloudflare's built-in static
+assets binding. One `wrangler deploy`, one domain, no separate Pages project.
+
+```
+gift-app/
+├── wrangler.toml      <- ties it all together
+├── worker.js          <- API (/api/*) + falls through to static assets
+├── schema.sql         <- D1 schema + gift catalog
+└── public/
+    ├── index.html     <- the Mini App itself
+    └── gift/
+        ├── jolly-chimp.gif
+        ├── jack-in-the-box.gif
+        ├── pool-float.gif
+        ├── mood-pack.gif
+        ├── trojan-horse.gif
+        ├── timeless-book.gif
+        ├── surge-board.gif
+        ├── khabibs-papakha.gif
+        ├── artisan-brick.gif
+        └── durovs-glasses.gif   (drop your actual .gif files in here — filenames must match `slug` in schema.sql)
+```
 
 ## 1. Bot setup
-1. In @BotFather: create/confirm your bot — **@PaidGiftBot**.
-2. Set the Mini App URL (Bot Settings → Menu Button, or `/newapp`) to wherever you host `index.html`.
-3. Add the bot as an **admin** of `@paidgiftnews` (or whatever channel you force-join) — `getChatMember` fails otherwise.
+1. In @BotFather, confirm your bot — **@PaidGiftBot**.
+2. Add the bot as **admin** of `@paidgiftnews` (or your channel) — the force-join check calls `getChatMember`, which fails if the bot isn't in the channel with admin rights.
+3. Once deployed (step 3 below), set the Mini App URL in BotFather to your Worker's URL — nothing else to configure, since the Worker serves the page itself.
 
-## 2. Cloudflare setup
+## 2. Create the D1 database
 ```bash
 npm install -g wrangler
 wrangler login
 
 wrangler d1 create gift-app-db
-# copy the printed database_id into wrangler.toml
+# copy the printed database_id into wrangler.toml (database_id = "...")
 
 wrangler d1 execute gift-app-db --file=./schema.sql --remote
 ```
 
-`wrangler.toml`:
-```toml
-name = "gift-app-worker"
-main = "worker.js"
-compatibility_date = "2024-01-01"
-
-[[d1_databases]]
-binding = "DB"
-database_name = "gift-app-db"
-database_id = "PASTE_YOUR_ID_HERE"
-```
-
-Secrets:
+## 3. Set secrets and deploy
 ```bash
 wrangler secret put BOT_TOKEN       # from @BotFather
-wrangler secret put ADMIN_SECRET    # long random string — your own admin password
-```
+wrangler secret put ADMIN_SECRET    # your own long random password, for admin API calls
 
-Deploy:
-```bash
 wrangler deploy
 ```
-You'll get `https://gift-app-worker.YOURNAME.workers.dev`. Put that URL into `index.html`:
-```js
-const API = "https://gift-app-worker.YOURNAME.workers.dev";
-```
+That's it — one command. You'll get a single URL like
+`https://paidgift-worker.YOURNAME.workers.dev` that serves:
+- `/` → the Mini App (`public/index.html`)
+- `/gift/<slug>.gif` → gift images
+- `/api/...` → the backend
 
-## 3. Host the static file
-Cloudflare Pages, Workers assets, or any static host works. You need:
-```
-index.html
-gift/
-  jolly-chimp.gif
-  jack-in-the-box.gif
-  pool-float.gif
-  mood-pack.gif
-  trojan-horse.gif
-  timeless-book.gif
-  surge-board.gif
-  khabibs-papakha.gif
-  artisan-brick.gif
-  durovs-glasses.gif
-```
-Each filename must exactly match the `slug` column in `gifts` (see `schema.sql`).
+No `API` URL to configure in `index.html` — it already calls `fetch("/api/...")` on the same origin.
 
-## 4. Ad network
-Already wired to **libtl.com**, zone `11664645`:
-```html
-<script src='//libtl.com/sdk.js' data-zone='11664645' data-sdk='show_11664645'></script>
-```
-`index.html` calls `show_11664645()` and reports the real elapsed watch time to `/api/ad-watched`. The **server** re-checks that duration ≥ `min_ad_seconds` (10s default) before counting it — the client can't fake a faster unlock.
-
-## 5. Gift catalog (already seeded in `schema.sql`)
+## 4. Gift catalog (seeded in `schema.sql`)
 
 | Tier | Gift | ★ Value | Odds weight | Ads to unlock |
 |---|---|---|---|---|
@@ -85,36 +70,42 @@ Already wired to **libtl.com**, zone `11664645`:
 | 100× | Artisan Brick | 5,000 | 3 | 30 |
 | 100× | Durov's Glasses | 30,000 | 1 | 50 |
 
-Odds and ad requirements scale roughly with each gift's star value — cheaper items are common and unlock fast, Durov's Glasses is rare and takes the most ad views. Edit any of these directly with SQL or the admin API below.
+Odds and ad requirements scale with each gift's star value. Edit any row directly with SQL, or via the admin API below.
+
+## 5. Ad network
+Already wired to **libtl.com**, zone `11664645` in `public/index.html`:
+```html
+<script src='//libtl.com/sdk.js' data-zone='11664645' data-sdk='show_11664645'></script>
+```
+The Worker re-checks the reported watch duration against `min_ad_seconds` (10s default) before counting it — the client can't fake a faster unlock.
 
 ## 6. Managing things without a UI
-Every admin action is a plain HTTP call — use `curl`, Postman, or a shortcut app:
+All admin actions are plain HTTP calls against your one Worker URL:
 
 ```bash
-# List gifts
-curl -H "Authorization: Bearer $ADMIN_SECRET" \
-  https://gift-app-worker.YOURNAME.workers.dev/api/admin/gifts
+BASE="https://paidgift-worker.YOURNAME.workers.dev"
 
-# Edit a gift's odds/ads-required
+# List gifts
+curl -H "Authorization: Bearer $ADMIN_SECRET" $BASE/api/admin/gifts
+
+# Edit a gift's odds / ads-required
 curl -X PUT -H "Authorization: Bearer $ADMIN_SECRET" -H "Content-Type: application/json" \
   -d '{"name":"Jolly Chimp","slug":"jolly-chimp","tier":"1x","weight":40,"ads_required":6,"active":1,"sort_order":1}' \
-  https://gift-app-worker.YOURNAME.workers.dev/api/admin/gifts/1
+  $BASE/api/admin/gifts/1
 
 # See unlocked-but-unclaimed gifts
-curl -H "Authorization: Bearer $ADMIN_SECRET" \
-  https://gift-app-worker.YOURNAME.workers.dev/api/admin/claims
+curl -H "Authorization: Bearer $ADMIN_SECRET" $BASE/api/admin/claims
 
-# Mark a gift as claimed after you've actually sent it
-curl -X POST -H "Authorization: Bearer $ADMIN_SECRET" \
-  https://gift-app-worker.YOURNAME.workers.dev/api/admin/claims/7/mark-claimed
+# Mark a gift claimed after you've actually sent it
+curl -X POST -H "Authorization: Bearer $ADMIN_SECRET" $BASE/api/admin/claims/7/mark-claimed
 
-# Update global settings (channel, ad seconds, admin contact, etc.)
+# Update settings (channel, ad seconds, admin contact, bot username)
 curl -X POST -H "Authorization: Bearer $ADMIN_SECRET" -H "Content-Type: application/json" \
   -d '{"admin_contact":"@your_real_admin_handle"}' \
-  https://gift-app-worker.YOURNAME.workers.dev/api/admin/settings
+  $BASE/api/admin/settings
 ```
 
 ## 7. Before you launch
-- `admin_contact` is a placeholder (`@your_admin_username`) — set it to a Telegram handle you actually monitor; the whole claim flow ends there.
-- Odds are yours to set, but keep them sustainable at your expected traffic — don't promise Durov's Glasses at odds you can't fulfill.
-- Rotate `ADMIN_SECRET` and `BOT_TOKEN` if either is ever pasted somewhere outside a secrets manager (chat, screenshots, public repos).
+- `admin_contact` defaults to a placeholder — set it to a Telegram handle you actually monitor; the claim flow ends there.
+- Keep odds sustainable at your expected traffic — don't advertise Durov's Glasses at odds you can't fulfill.
+- Rotate `ADMIN_SECRET` / `BOT_TOKEN` immediately if either is ever pasted somewhere outside a secrets manager.

@@ -126,6 +126,13 @@ export default {
 
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
+    // Everything that isn't an /api/ route is served as a static asset
+    // (index.html, /gift/*.gif, etc.) from the `public/` folder — same
+    // Worker, same deploy, same domain. See wrangler.toml [assets].
+    if (!path.startsWith("/api/")) {
+      return env.ASSETS.fetch(request);
+    }
+
     try {
       // ---------------- PUBLIC / USER ROUTES ----------------
       if (path === "/api/auth" && request.method === "POST") {

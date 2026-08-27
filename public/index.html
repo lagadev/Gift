@@ -307,7 +307,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const API = "https://YOUR-WORKER-SUBDOMAIN.workers.dev"; // <-- set to your deployed Worker URL
+const API = ""; // same-origin: API and frontend are served by the same Worker
 const tg = window.Telegram ? window.Telegram.WebApp : null;
 if (tg) { tg.ready(); tg.expand(); }
 

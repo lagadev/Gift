@@ -1,0 +1,19 @@
+name = "paidgift-worker"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+# Serves everything in ./public (index.html, /gift/*.gif) from the SAME
+# Worker/deploy as the API. worker.js routes /api/* itself and hands
+# everything else off to this binding.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gift-app-db"
+database_id = "PASTE_YOUR_D1_DATABASE_ID_HERE"
+
+# Secrets (do NOT put these here — set them with `wrangler secret put`):
+#   BOT_TOKEN     -> your Telegram bot token
+#   ADMIN_SECRET  -> your own admin password for /api/admin/* routes
